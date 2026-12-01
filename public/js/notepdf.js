@@ -40,9 +40,9 @@ const CSS = (font, ink, rule) => `
 .np ul[data-checklist]{list-style:none;padding-left:2px}
 .np ul[data-checklist]>li{position:relative;padding-left:30px}
 .np ul[data-checklist]>li::before{content:"";position:absolute;left:2px;top:.25em;width:18px;height:18px;border-radius:5px;border:2px solid #9aa1ab;box-sizing:border-box}
-.np ul[data-checklist]>li[data-checked="true"]::before{border-color:#0b8a57;background:#0b8a57}
+.np ul[data-checklist]>li[data-checked="true"]::before{border-color:#16181d;background:#16181d}
 .np ul[data-checklist]>li[data-checked="true"]{text-decoration:line-through;opacity:.6}
-.np blockquote{border-left:3px solid #0b8a57;padding:2px 14px;margin:0 0 .6em;opacity:.85}
+.np blockquote{border-left:3px solid #16181d;padding:2px 14px;margin:0 0 .6em;opacity:.85}
 .np code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:rgba(0,0,0,.06);padding:.1em .35em;border-radius:5px}
 .np pre{background:rgba(0,0,0,.05);padding:12px 14px;border-radius:10px;white-space:pre-wrap}
 .np table{border-collapse:collapse;margin:.3em 0 .8em;font-size:.95em}
