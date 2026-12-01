@@ -1,105 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="sp-bg" x1="64" y1="16" x2="448" y2="496" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#15392C"/>
-      <stop offset="45%" stop-color="#081C15"/>
-      <stop offset="100%" stop-color="#020A07"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e2126"/>
+      <stop offset="100%" stop-color="#0b0d0f"/>
     </linearGradient>
-    <radialGradient id="sp-aura" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 266) scale(238 188)">
-      <stop offset="0%" stop-color="#1BE896" stop-opacity="0.34"/>
-      <stop offset="48%" stop-color="#0B8A57" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#020A07" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="sp-top-lift" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(152 76) rotate(32) scale(264 174)">
-      <stop offset="0%" stop-color="#7AF5C4" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#7AF5C4" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="sp-vignette" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(384 416) scale(310)">
-      <stop offset="0%" stop-color="#010604" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#010604" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sp-rim" x1="44" y1="12" x2="468" y2="500" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#CEFEEA" stop-opacity="0.36"/>
-      <stop offset="36%" stop-color="#34D399" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.48"/>
+    <linearGradient id="sil" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9aa1ad"/>
+      <stop offset="100%" stop-color="#525864"/>
     </linearGradient>
-
-    <linearGradient id="sp-back" x1="210" y1="130" x2="256" y2="364" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#9AFBD4"/>
-      <stop offset="28%" stop-color="#36E19C"/>
-      <stop offset="72%" stop-color="#0DA669"/>
-      <stop offset="100%" stop-color="#066B43"/>
+    <linearGradient id="wht" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dde1e7"/>
     </linearGradient>
-    <radialGradient id="sp-zenith" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(228 174) rotate(22) scale(136 104)">
-      <stop offset="0%" stop-color="#EEFFF8" stop-opacity="0.54"/>
-      <stop offset="56%" stop-color="#7AF5C4" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#0DA669" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="sp-left-light" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(142 242) scale(96 84)">
-      <stop offset="0%" stop-color="#C2FDE4" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#0DA669" stop-opacity="0"/>
-    </radialGradient>
-    <!-- Harmonized vertical falloff so front wing merges cleanly into unified deep-emerald cushion base -->
-    <linearGradient id="sp-front" x1="342" y1="208" x2="334" y2="364" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#B0FDE0"/>
-      <stop offset="26%" stop-color="#40E6A3"/>
-      <stop offset="72%" stop-color="#0FAE6F"/>
-      <stop offset="100%" stop-color="#066B43"/>
-    </linearGradient>
-    <linearGradient id="sp-fold-shadow" x1="346" y1="210" x2="246" y2="358" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#02291A" stop-opacity="0.48"/>
-      <stop offset="62%" stop-color="#02291A" stop-opacity="0.24"/>
-      <stop offset="92%" stop-color="#02291A" stop-opacity="0.04"/>
-      <stop offset="100%" stop-color="#02291A" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="sp-fold-spec" x1="346" y1="210" x2="248" y2="358" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12"/>
-      <stop offset="16%" stop-color="#FFFFFF" stop-opacity="0.72"/>
-      <stop offset="52%" stop-color="#C4FDE6" stop-opacity="0.28"/>
-      <stop offset="86%" stop-color="#C4FDE6" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#C4FDE6" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="sp-base-bevel" x1="256" y1="322" x2="256" y2="364" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#023622" stop-opacity="0"/>
-      <stop offset="60%" stop-color="#023622" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#012014" stop-opacity="0.52"/>
-    </linearGradient>
-    <linearGradient id="sp-top-rim" x1="148" y1="130" x2="364" y2="312" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.68"/>
-      <stop offset="48%" stop-color="#B8FCE0" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-    </linearGradient>
-
-    <filter id="sp-drop" x="-22%" y="-20%" width="144%" height="156%">
-      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#000000" flood-opacity="0.58"/>
-      <feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#022014" flood-opacity="0.46"/>
-    </filter>
-    <filter id="sp-soft-fold" x="-25%" y="-25%" width="150%" height="150%">
-      <feGaussianBlur stdDeviation="12"/>
-    </filter>
-    <clipPath id="sp-cloud-clip">
-      <path d="M 166.00 362.00 A 82 82 0 1 1 158.60 198.33 A 98 98 0 0 1 348.35 210.09 A 76 76 0 1 1 352.00 362.00 Z"/>
-    </clipPath>
   </defs>
-
-  <rect width="512" height="512" rx="118" fill="url(#sp-bg)"/>
-  <rect width="512" height="512" rx="118" fill="url(#sp-aura)"/>
-  <rect width="512" height="512" rx="118" fill="url(#sp-top-lift)"/>
-  <rect width="512" height="512" rx="118" fill="url(#sp-vignette)"/>
-  <rect x="1.5" y="1.5" width="509" height="509" rx="116.5" stroke="url(#sp-rim)" stroke-width="3"/>
-
-  <g>
-    <g filter="url(#sp-drop)">
-      <g clip-path="url(#sp-cloud-clip)">
-        <path d="M 166.00 362.00 A 82 82 0 1 1 158.60 198.33 A 98 98 0 0 1 348.35 210.09 A 76 76 0 1 1 352.00 362.00 Z" fill="url(#sp-back)"/>
-        <path d="M 166.00 362.00 A 82 82 0 1 1 158.60 198.33 A 98 98 0 0 1 348.35 210.09 A 76 76 0 1 1 352.00 362.00 Z" fill="url(#sp-zenith)"/>
-        <path d="M 166.00 362.00 A 82 82 0 1 1 158.60 198.33 A 98 98 0 0 1 348.35 210.09 A 76 76 0 1 1 352.00 362.00 Z" fill="url(#sp-left-light)"/>
-        <path d="M 348.35 210.09 C 304 232, 266 286, 248 362 L 440 362 L 440 190 L 348.35 210.09 Z" transform="translate(-15, -5)" fill="url(#sp-fold-shadow)" filter="url(#sp-soft-fold)"/>
-        <path d="M 348.35 210.09 C 304 232, 266 286, 248 362 L 440 362 L 440 190 L 348.35 210.09 Z" fill="url(#sp-front)"/>
-        <path d="M 348.35 210.09 C 304 232, 266 286, 248 362" stroke="url(#sp-fold-spec)" stroke-width="2.6" stroke-linecap="round"/>
-        <rect x="76" y="320" width="360" height="46" fill="url(#sp-base-bevel)"/>
-        <path d="M 166.00 362.00 A 82 82 0 1 1 158.60 198.33 A 98 98 0 0 1 348.35 210.09 A 76 76 0 1 1 352.00 362.00 Z" stroke="url(#sp-top-rim)" stroke-width="3.2"/>
-      </g>
-    </g>
-  </g>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="4"/>
+  <rect x="108" y="108" width="218" height="218" rx="46" fill="url(#sil)"/>
+  <rect x="110" y="110" width="214" height="214" rx="44" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="3"/>
+  <rect x="170" y="170" width="248" height="248" rx="56" fill="#101216"/>
+  <rect x="186" y="186" width="218" height="218" rx="46" fill="url(#wht)"/>
+  <path d="M186 232 C186 206.6 206.6 186 232 186 H326 V280 C326 305.4 305.4 326 280 326 H186 Z" fill="#111316" opacity="0.10"/>
+  <circle cx="348" cy="242" r="14" fill="#14171b"/>
 </svg>
