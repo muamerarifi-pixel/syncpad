@@ -23,7 +23,7 @@ import { touchReorder, slot, between } from './reorder.js';
 import { BIG, splitHtml, textOf, partId } from './bignote.js';
 import { createKeyboard } from './keyboard.js';
 
-const VERSION = '3.2.0';
+const VERSION = '3.3.0';
 const KEY_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const store = new Store();
 let sync;
@@ -103,6 +103,7 @@ async function boot() {
   renderAll();
   sync.start();
   files.resumeAll();
+  files.initOffline();
   registerSW();
   if (ui.joinedOnFirstRun) toast('Connected — everything now syncs with your other device.');
   if (params.removed) toast('This device was removed from your SyncPad by another device, and its copy was erased.', { duration: 12000 });
@@ -159,6 +160,7 @@ async function boot() {
     window.__test_setRemind = (t) => { const n = openNoteItem(); if (n) setReminder([n], t); };
     window.__test_pdf = () => { const n = openNoteItem(); if (n) saveNotesPdf([n]); };
     window.__test_store = store;
+    window.__test_files = files;
   }
 }
 
@@ -212,6 +214,7 @@ function wire() {
     toast('This device lost access to your SyncPad. Connect it again with a code from another device.', { action: 'Connect', onAction: openConnect, duration: 12000 });
   });
   files.addEventListener('offline', () => { scheduleRender(true, false); bgAudio.syncUI(); });
+  files.addEventListener('offline-quota', () => toast('Device storage is full — some folder files could not be saved offline.', { duration: 7000 }));
   store.addEventListener('deleted', (e) => {
     if (Array.isArray(e.detail)) {
       for (const did of e.detail) bgAudio.clearPos(did);
@@ -1247,6 +1250,7 @@ function onStoreChange({ ids, remote }) {
   const drops = kinds.some((it) => !it || isDrop(it) || it.kind === 'folder');
   const notes = kinds.some((it) => !it || it.kind === 'note');
   scheduleRender(drops, notes);
+  if (drops) files.scheduleFolderOffline();
   if (notes) { clearTimeout(ui.remindSchedT); ui.remindSchedT = setTimeout(scheduleLocalReminders, 300); }
   if (kinds.some((it) => it && it.kind === 'file')) { clearTimeout(ui.indexT); ui.indexT = setTimeout(indexBacklog, 4000); }
 }
@@ -1543,7 +1547,15 @@ function renderDrops() {
   const all = dropItems();
   renderDropsNav(all);
   const list = visibleDrops(all);
-  el.dhCount.textContent = list.length ? `${list.length} item${list.length === 1 ? '' : 's'}` : '';
+  const cf = !ui.query ? currentFolder() : null;
+  let countText = list.length ? `${list.length} item${list.length === 1 ? '' : 's'}` : '';
+  if (cf && list.length) {
+    const st = files.folderOfflineStats(cf);
+    if (st.syncing > 0) countText += ' · Saving offline…';
+    else if (st.total === 0 || st.ready === st.total) countText += ' · Available offline';
+    else countText += ` · ${st.ready}/${st.total} offline`;
+  }
+  el.dhCount.textContent = countText;
   el.feed.classList.toggle('grid-mode', ui.layout === 'grid');
   if (!all.length && !ui.query) {
     cards.clear();
@@ -1554,7 +1566,7 @@ function renderDrops() {
     const inFolders = all.filter((i) => folderOf(i)).length;
     el.feedInner.innerHTML = `<div class="empty small"><p>${ui.query ? `Nothing matches “${esc(ui.query)}”.`
       : ui.dtype !== 'all' ? `No ${esc(TYPES.find((x) => x[0] === ui.dtype)[1].toLowerCase())} here. <button class="more-link" data-act="all-types">Show all types</button>`
-      : currentFolder() ? 'This folder is empty. Anything you send or drop while it’s open goes into it, or use “Move to folder” on any drop.'
+      : currentFolder() ? 'This folder is empty. Drops in folders are saved offline automatically.'
       : inFolders ? 'All tidy — everything is in folders. New drops arrive here.'
       : 'Nothing here yet.'}</p>${!ui.query && ui.dtype === 'all' ? `<p class="row" style="margin-top:12px;justify-content:center;"><button class="btn btn-sm btn-primary" data-act="pick"><svg class="ic"><use href="#i-clip"/></svg><span>Add files</span></button></p>` : ''}</div>`;
     return;
@@ -1617,7 +1629,7 @@ function cardNode(it) {
   const prog = files.progress.get(it.id);
   const f = folderOf(it);
   const sig = [ui.namesVer || 0, ui.layout, ui.selecting ? 1 : 0, ui.selected.has(it.id) ? 1 : 0, f ? f.data.name : '', ui.dloc,
-    it.kind === 'file' && files.isOffline(it.id) ? 'off' : '', it.data.thumb ? it.data.thumb.length : 0, it.rev, it.updated, it.data.keep ? 1 : 0,
+    it.kind === 'file' ? (files.isOffline(it.id) ? 'off' : files.isOfflineSyncing(it.id) ? 'off-sync' : '') : '', it.data.thumb ? it.data.thumb.length : 0, it.rev, it.updated, it.data.keep ? 1 : 0,
     prog ? prog.state + (prog.err || '') : '', ui.expanded.has(it.id) ? 1 : 0, ui.query].join('|');
   const c = cards.get(it.id);
   if (c && c.sig === sig) {
@@ -1682,6 +1694,7 @@ function metaParts(it, prog) {
   let extra = '';
   if (f && ui.dloc !== 'f:' + f.id) extra += `<span class="fchip"><svg class="ic"><use href="#i-folder"/></svg>${esc(f.data.name || 'Folder')}</span>`;
   if (it.kind === 'file' && files.isOffline(it.id)) extra += '<span class="pin-flag off" title="Saved on this device — opens without internet"><svg class="ic"><use href="#i-ondevice"/></svg></span>';
+  else if (it.kind === 'file' && files.isOfflineSyncing(it.id)) extra += '<span class="pin-flag off-sync" title="Saving on this device for offline use…"><svg class="ic"><use href="#i-ondevice"/></svg></span>';
   if (it.data.keep) extra += '<span class="pin-flag" title="Pinned — never cleaned up"><svg class="ic"><use href="#i-pin"/></svg></span>';
   return parts.join('<span class="sep"></span>') + extra;
 }
@@ -1746,6 +1759,10 @@ function tileHTML(it, prog) {
   const ytActs = url && ytInfo(url)
     ? `<div class="tile-yt-acts"><button class="yt-dl-btn" data-act="yt-mp3" title="Download MP3"><svg class="ic"><use href="#i-download"/></svg><span>MP3</span></button><button class="yt-dl-btn" data-act="yt-m4a" title="Download M4A Audio"><svg class="ic"><use href="#i-download"/></svg><span>M4A</span></button><button class="yt-dl-btn" data-act="yt-mp4" title="Download Video (MP4)"><svg class="ic"><use href="#i-download"/></svg><span>Video</span></button></div>`
     : '';
+  const offFlag = it.kind === 'file'
+    ? (files.isOffline(it.id) ? ' <span class="pin-flag off" title="Saved on this device — opens without internet"><svg class="ic"><use href="#i-ondevice"/></svg></span>'
+      : files.isOfflineSyncing(it.id) ? ' <span class="pin-flag off-sync" title="Saving on this device for offline use…"><svg class="ic"><use href="#i-ondevice"/></svg></span>' : '')
+    : '';
   return `<article class="tile${sel ? ' selected' : ''}${ui.selecting ? ' selecting' : ''}" data-id="${it.id}">
     <button class="tile-media" data-act="${isText ? 'expand-tile' : 'open'}" aria-label="Open" draggable="${!isTouch()}">
       ${isText ? `<span class="tile-text">${esc((it.data.text || '').slice(0, 220))}</span>` : thumbHTML(it)}
@@ -1753,7 +1770,7 @@ function tileHTML(it, prog) {
     ${ui.selecting ? `<span class="ri-check" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>` : ''}
     <button class="tile-more icon-btn sm" data-act="menu" aria-label="More actions"><svg class="ic"><use href="#i-more"/></svg></button>
     <div class="tile-name" title="${esc(dropTitle(it).slice(0, 300))}">${esc(dropTitle(it).slice(0, 120))}</div>
-    <div class="tile-meta">${it.kind === 'file' && !prog ? esc(fmtBytes(it.data.size)) + ' · ' : ''}${clock(it.created)}</div>
+    <div class="tile-meta">${it.kind === 'file' && !prog ? esc(fmtBytes(it.data.size)) + ' · ' : ''}${clock(it.created)}${offFlag}</div>
     ${ytActs}
     ${hitHTML(it)}
     ${prog && prog.state !== 'err' ? `<div class="progress"><span style="width:${pct(prog)}%"></span></div>` : ''}
@@ -1890,10 +1907,18 @@ function dropMenu(anchor, it, at) {
       m.push({ icon: 'share', label: 'Share…', run: () => files.share(it).catch(() => toast('Could not open the share sheet.')) });
     }
     if (!p) {
-      if (files.isOffline(it.id)) m.push({ icon: 'ondevice', label: 'Remove offline copy', run: () => files.removeOffline(it.id).then(() => toast('Offline copy removed from this device')) });
+      if (folderOf(it)) {
+        if (files.isOffline(it.id)) m.push({ icon: 'ondevice', label: 'Available offline (in folder)', run: () => toast('All drops in folders stay available offline automatically.') });
+        else if (files.isOfflineSyncing(it.id)) m.push({ icon: 'ondevice', label: 'Saving offline…', run: () => toast('Saving on this device for offline use…') });
+        else m.push({ icon: 'ondevice', label: 'Save offline now', run: async () => {
+          toast('Saving for offline use…');
+          try { await files.keepOffline(it, { manual: false }); toast(`“${it.data.name}” now opens without internet on this device.`); }
+          catch { toast('Could not save it for offline use. Check your connection.'); }
+        } });
+      } else if (files.isOffline(it.id)) m.push({ icon: 'ondevice', label: 'Remove offline copy', run: () => files.removeOffline(it.id).then(() => toast('Offline copy removed from this device')) });
       else m.push({ icon: 'ondevice', label: 'Keep on this device (offline)', run: async () => {
         toast('Saving for offline use…');
-        try { await files.keepOffline(it); toast(`“${it.data.name}” now opens without internet on this device.`); }
+        try { await files.keepOffline(it, { manual: true }); toast(`“${it.data.name}” now opens without internet on this device.`); }
         catch { toast('Could not save it for offline use. Check your connection.'); }
       } });
     }
@@ -2480,6 +2505,7 @@ async function deleteFolder(id) {
   if (ui.dloc === 'f:' + id) ui.dloc = 'home';
   await store.remove(f);
   sync.schedule();
+  files.syncFolderOffline();
   renderDrops();
 }
 function folderMenu(anchor, id = currentFolder(), at) {
@@ -2499,6 +2525,7 @@ function moveMenu(anchor, ids, at) {
 }
 async function moveTo(ids, folderId) {
   let n = 0;
+  const movedFileIds = [];
   for (const id of ids) {
     const it = store.items.get(id);
     if (!it || (it.data.folder || null) === folderId) continue;
@@ -2506,11 +2533,16 @@ async function moveTo(ids, folderId) {
     it.data = folderId ? { ...rest, folder: folderId } : rest;
     await store.save(it);
     n++;
+    if (it.kind === 'file') movedFileIds.push(id);
   }
   sync.schedule();
+  files.syncFolderOffline();
   exitSelect();
   const f = folderId && store.items.get(folderId);
-  if (n) toast(f ? `Moved ${n} item${n === 1 ? '' : 's'} to “${f.data.name}”` : `Took ${n} item${n === 1 ? '' : 's'} out of the folder`);
+  const allOffline = movedFileIds.length > 0 && movedFileIds.every((id) => files.isOffline(id));
+  if (n) toast(f
+    ? `Moved ${n} item${n === 1 ? '' : 's'} to “${f.data.name}”${movedFileIds.length ? (allOffline ? ' · available offline' : ' · saving offline') : ''}`
+    : `Took ${n} item${n === 1 ? '' : 's'} out of the folder`);
 }
 
 /* ───────── selecting several drops ───────── */
@@ -4051,6 +4083,30 @@ const bgAudio = {
         a.load();
         if (this._wantPlay) this.play();
         this.syncUI();
+        return;
+      }
+      if (!this.isStream && this.fileId && !String(a.src || '').startsWith('blob:')) {
+        const fid = this.fileId;
+        const want = this._wantPlay;
+        files.cachedBlob(fid).then((b) => {
+          if (this.fileId !== fid) return;
+          if (!b) {
+            if (want) toast('Could not play this audio file.');
+            this._wantPlay = false;
+            this.syncUI();
+            return;
+          }
+          files.mem.set(fid, b);
+          a.src = files.src(fid);
+          a.load();
+          if (want) this.play();
+          this.syncUI();
+        }).catch(() => {
+          if (this.fileId !== fid) return;
+          if (want) toast('Could not play this audio file.');
+          this._wantPlay = false;
+          this.syncUI();
+        });
         return;
       }
       if (this._wantPlay) toast('Could not play this audio file.');
@@ -5890,7 +5946,6 @@ addEventListener('keydown', (e) => {
 async function openFile(it) {
   const d = it.data;
   const kind = fileKind(d.type, d.name);
-  const src = files.src(it.id);
   const textual = (kind === 'doc' || kind === 'code') && d.size <= 1024 * 1024 &&
     (/^text\/|json|xml|javascript/.test(d.type || '') || /^(txt|md|csv|tsv|json|js|mjs|ts|css|html?|py|xml|ya?ml|sh|log|ini|sql|dart|kt|java|c|cpp|h|go|rs|php|rb)$/.test(extOf(d.name)));
   if (extOf(d.name) === 'epub' || /epub/.test(d.type || '')) { openEpubViewer(it); return; }
@@ -5899,6 +5954,9 @@ async function openFile(it) {
   if (dk) { openDocViewer(it, dk); return; }
   if (kind === 'audio') { bgAudio.playFile(it.id, d.parent || null); return; }
   if (!['image', 'video', 'audio', 'pdf'].includes(kind) && !textual) { files.download(it); return; }
+  const src = (!files.mem.has(it.id) && (files.isOffline(it.id) || !navigator.onLine))
+    ? await files.prepareLocalSrc(it.id)
+    : files.src(it.id);
   ui.viewing = it;
   el.viewerDownload.hidden = false;
   el.viewerMarkup.hidden = !canMarkup(it) && !canEditPdf(it);
@@ -6067,6 +6125,7 @@ async function joinSpace(link) {
   sync.stop();
   for (const it of store.list('file')) it.local = { ...(it.local || {}), up: true, from: old, fromK: oldK };
   await store.moveToSpace(link.space, link.token);
+  await files.onSpaceChanged();
   sync.denied = false;
   cards.clear();
   updateManifest();

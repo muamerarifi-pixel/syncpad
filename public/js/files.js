@@ -16,10 +16,22 @@ export class Files extends EventTarget {
     this.busy = false;
     this.published = new Set();
     this.prefetched = new Map();
+    this.offlineInFlight = new Map(); // id -> Promise
+    this.offlineQueue = [];           // [id, ...] background auto-offline queue
+    this.offlineQueued = new Set();
+    this.offlineSyncing = new Set();  // ids currently being saved offline
+    this.offlineFailed = new Set();   // ids that failed until next online/synced
+    this.offlineRunning = 0;
+    this.offlineQuotaHit = false;
+    this.offlineVerified = false;
+    this.offlineInitP = null;
+    this.offlineSchedT = 0;
+    this.persistAsked = false;
 
     sync.addEventListener('incomplete', (e) => this.requeue(e.detail.id, e.detail.have));
-    sync.addEventListener('synced', () => this.dropSentBlobs());
+    sync.addEventListener('synced', () => { this.dropSentBlobs(); this.retryFolderOffline(); });
     store.addEventListener('deleted', (e) => e.detail.forEach((id) => this.forget(id)));
+    addEventListener('online', () => this.retryFolderOffline());
   }
 
   get space() { return this.store.get('space'); }
@@ -34,29 +46,287 @@ export class Files extends EventTarget {
 
   /* ───── keep files on this device ───── */
   offlineIds() { return new Set(this.store.get('offline', [])); }
+  offlineManualIds() { return new Set(this.store.get('offlineManual', [])); }
   isOffline(id) { return this.offlineIds().has(id); }
-  async keepOffline(item) {
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    const cache = await caches.open('sp-offline');
-    let res;
-    const b = this.mem.get(item.id);
-    if (b) res = new Response(b, { headers: { 'content-type': item.data.type || b.type || 'application/octet-stream', 'content-length': String(b.size), 'accept-ranges': 'bytes' } });
-    else {
-      res = await fetch(this.url(item.id));
-      if (!res.ok) throw new Error('download failed');
-    }
-    await cache.put(this.cacheKey(item.id), res);
-    const ids = this.offlineIds();
-    ids.add(item.id);
-    await this.store.set('offline', [...ids]);
-    this.emit('offline', { id: item.id });
+  isManualOffline(id) { return this.offlineManualIds().has(id); }
+  isOfflineSyncing(id) { return this.offlineSyncing.has(id) || this.offlineQueued.has(id); }
+
+  isFolderedDrop(it) {
+    if (!it || it.kind !== 'file') return false;
+    const d = it.data;
+    if (!d || d.parent || d.trashed || !d.folder) return false;
+    const f = this.store.items.get(d.folder);
+    return !!(f && f.kind === 'folder');
   }
-  async removeOffline(id) {
+
+  folderOfflineStats(folderId) {
+    let total = 0;
+    let ready = 0;
+    let syncing = 0;
+    for (const it of this.store.list('file')) {
+      const d = it.data;
+      if (!d || d.parent || d.trashed || d.folder !== folderId) continue;
+      total++;
+      if (this.isOffline(it.id)) ready++;
+      else if (this.isOfflineSyncing(it.id)) syncing++;
+    }
+    return { total, ready, syncing };
+  }
+
+  requestPersist() {
+    if (this.persistAsked) return;
+    this.persistAsked = true;
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+
+  async keepOffline(item, { manual = true } = {}) {
+    if (!item || !item.id) return;
+    if (!('caches' in window)) throw new Error('no caches');
+    this.requestPersist();
+    if (manual) {
+      const m = this.offlineManualIds();
+      if (!m.has(item.id)) {
+        m.add(item.id);
+        await this.store.set('offlineManual', [...m]);
+      }
+    }
+    const existing = this.offlineInFlight.get(item.id);
+    if (existing) return existing;
+
+    const task = (async () => {
+      const cache = await caches.open('sp-offline');
+      const key = this.cacheKey(item.id);
+      const already = await cache.match(key);
+      if (!already) {
+        let res = null;
+        const b = this.mem.get(item.id) || (await this.store.getBlob(item.id).catch(() => null));
+        if (b) {
+          res = new Response(b, {
+            headers: {
+              'content-type': (item.data && item.data.type) || b.type || 'application/octet-stream',
+              'content-length': String(b.size),
+              'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent((item.data && item.data.name) || 'file')}`,
+              'accept-ranges': 'bytes'
+            }
+          });
+        } else {
+          // Reuse already-cached small file preview from sp-files if available (works offline too)
+          try {
+            const fromFiles = await (await caches.open('sp-files')).match(key);
+            if (fromFiles && fromFiles.ok) res = fromFiles.clone();
+          } catch {}
+          if (!res) {
+            if (item.local && item.local.up) throw new Error('uploading');
+            if (!navigator.onLine) throw new Error('offline');
+            const fetched = await fetch(this.url(item.id));
+            if (!fetched.ok || fetched.status !== 200) throw new Error('http ' + fetched.status);
+            res = fetched;
+          }
+        }
+        // If this was an auto-folder cache and the item left all folders mid-download, skip storing it
+        if (!manual && !this.isManualOffline(item.id) && !this.isFolderedDrop(this.store.items.get(item.id))) return;
+        try {
+          await cache.put(key, res);
+        } catch (err) {
+          if (err && (err.name === 'QuotaExceededError' || /quota/i.test(String(err.message || '')))) {
+            if (!this.offlineQuotaHit) {
+              this.offlineQuotaHit = true;
+              this.emit('offline-quota');
+            }
+          }
+          throw err;
+        }
+      }
+      if (!manual && !this.isManualOffline(item.id) && !this.isFolderedDrop(this.store.items.get(item.id))) return;
+      this.offlineFailed.delete(item.id);
+      const ids = this.offlineIds();
+      const added = !ids.has(item.id);
+      ids.add(item.id);
+      if (added) await this.store.set('offline', [...ids]);
+      this.emit('offline', { id: item.id });
+    })();
+
+    this.offlineInFlight.set(item.id, task);
+    this.offlineSyncing.add(item.id);
+    this.emit('offline', { id: item.id });
+    try {
+      await task;
+    } finally {
+      this.offlineInFlight.delete(item.id);
+      this.offlineSyncing.delete(item.id);
+      this.emit('offline', { id: item.id });
+    }
+  }
+
+  async removeOffline(id, { keepManual = false } = {}) {
     const ids = this.offlineIds();
-    if (!ids.delete(id)) return;
-    await this.store.set('offline', [...ids]);
-    try { await (await caches.open('sp-offline')).delete(this.cacheKey(id)); } catch {}
-    this.emit('offline', { id });
+    const had = ids.delete(id);
+    if (had) await this.store.set('offline', [...ids]);
+    if (!keepManual) {
+      const m = this.offlineManualIds();
+      if (m.delete(id)) await this.store.set('offlineManual', [...m]);
+    }
+    this.offlineQueued.delete(id);
+    this.offlineFailed.delete(id);
+    if ('caches' in window) {
+      try { await (await caches.open('sp-offline')).delete(this.cacheKey(id)); } catch {}
+    }
+    if (had) this.emit('offline', { id });
+  }
+
+  /** On startup: migrate manual pins, verify sp-offline cache hasn't been evicted, and sync all foldered drops */
+  initOffline() {
+    if (this.offlineInitP) return this.offlineInitP;
+    this.offlineInitP = (async () => {
+      if (this.store.get('offlineManual') === undefined) {
+        const manual = [];
+        for (const id of this.offlineIds()) {
+          const it = this.store.items.get(id);
+          if (!it || !this.isFolderedDrop(it)) manual.push(id);
+        }
+        await this.store.set('offlineManual', manual);
+      }
+      await this.verifyOfflineCache();
+      this.offlineVerified = true;
+      this.syncFolderOffline();
+    })();
+    return this.offlineInitP;
+  }
+
+  /** Reconcile offline KV against actual Cache Storage entries so evicted files auto-heal */
+  async verifyOfflineCache() {
+    if (!('caches' in window) || !this.space) return;
+    try {
+      const cache = await caches.open('sp-offline');
+      const keys = await cache.keys();
+      const cached = new Set(keys.map((r) => r.url));
+      const ids = this.offlineIds();
+      let changed = false;
+      for (const id of [...ids]) {
+        if (!cached.has(this.cacheKey(id))) {
+          ids.delete(id);
+          changed = true;
+        }
+      }
+      const prefix = `${location.origin}/api/s/${this.space}/file/`;
+      for (const u of cached) {
+        if (!u.startsWith(prefix)) continue;
+        const id = u.slice(prefix.length);
+        const it = this.store.items.get(id);
+        if (it && this.isFolderedDrop(it) && !ids.has(id)) {
+          ids.add(id);
+          changed = true;
+        }
+      }
+      if (changed) {
+        await this.store.set('offline', [...ids]);
+        this.emit('offline', { all: true });
+      }
+    } catch {}
+  }
+
+  /** Reset per-space offline metadata after switching to another space */
+  async onSpaceChanged() {
+    this.offlineQueue.length = 0;
+    this.offlineQueued.clear();
+    this.offlineFailed.clear();
+    this.offlineQuotaHit = false;
+    await this.store.set('offline', []);
+    await this.store.set('offlineManual', []);
+    this.emit('offline', { all: true });
+  }
+
+  scheduleFolderOffline(delay = 180) {
+    clearTimeout(this.offlineSchedT);
+    this.offlineSchedT = setTimeout(() => {
+      this.offlineSchedT = 0;
+      this.syncFolderOffline();
+    }, delay);
+  }
+
+  retryFolderOffline() {
+    this.offlineFailed.clear();
+    this.offlineQuotaHit = false;
+    this.syncFolderOffline();
+  }
+
+  /** Keep every file drop inside a folder cached offline automatically, and prune auto-copies that left folders */
+  syncFolderOffline({ prune = true } = {}) {
+    if (!('caches' in window) || !this.space) return;
+    if (this.offlineInitP && !this.offlineVerified) return;
+    const needed = new Set();
+    const toQueue = [];
+    for (const it of this.store.list('file')) {
+      if (!this.isFolderedDrop(it)) continue;
+      needed.add(it.id);
+      if (this.isOffline(it.id)) continue;
+      if (this.offlineQueued.has(it.id) || this.offlineInFlight.has(it.id)) continue;
+      if (this.offlineFailed.has(it.id)) continue;
+      if (this.offlineQuotaHit) continue;
+      toQueue.push(it);
+    }
+
+    if (prune) {
+      const manual = this.offlineManualIds();
+      for (const id of [...this.offlineIds()]) {
+        if (needed.has(id) || manual.has(id)) continue;
+        const it = this.store.items.get(id);
+        // Keep note attachments and trashed folder drops (so Undo stays offline until permanent delete)
+        if (it && it.kind === 'file' && it.data) {
+          if (it.data.parent) continue;
+          if (it.data.trashed && it.data.folder && this.store.items.get(it.data.folder)) continue;
+        }
+        this.removeOffline(id, { keepManual: true }).catch(() => {});
+      }
+      if (this.offlineQueue.length) {
+        this.offlineQueue = this.offlineQueue.filter((id) => {
+          const keep = needed.has(id);
+          if (!keep) this.offlineQueued.delete(id);
+          return keep;
+        });
+      }
+    }
+
+    if (toQueue.length) {
+      // Cache smaller files first so IDs, receipts, PDFs and photos finish almost immediately
+      toQueue.sort((a, b) => (a.data.size || 0) - (b.data.size || 0));
+      for (const it of toQueue) {
+        this.offlineQueued.add(it.id);
+        this.offlineQueue.push(it.id);
+      }
+      this.emit('offline', { queued: toQueue.length });
+      this.pumpOffline();
+    }
+  }
+
+  pumpOffline() {
+    const MAX_CONCURRENT = 2;
+    while (this.offlineRunning < MAX_CONCURRENT && this.offlineQueue.length && !this.offlineQuotaHit) {
+      const id = this.offlineQueue.shift();
+      this.offlineQueued.delete(id);
+      const it = this.store.items.get(id);
+      if (!it || !this.isFolderedDrop(it) || this.isOffline(id)) continue;
+      this.offlineRunning++;
+      this.keepOffline(it, { manual: false })
+        .catch(() => {
+          this.offlineFailed.add(id);
+        })
+        .finally(() => {
+          this.offlineRunning--;
+          this.pumpOffline();
+        });
+    }
+  }
+
+  /** Ensure a cached offline file has a local blob: URL ready (works even without SW interception) */
+  async prepareLocalSrc(id) {
+    if (this.urls.has(id) || this.mem.has(id)) return this.src(id);
+    const b = await this.cachedBlob(id);
+    if (b) {
+      this.mem.set(id, b);
+      return this.src(id);
+    }
+    return this.url(id);
   }
   /** Files added on this device stay viewable offline (small ones; big ones via "Keep offline") */
   cacheCopy(id, blob, type) {
@@ -104,6 +374,7 @@ export class Files extends EventTarget {
       this.cacheCopy(id, file, data.type);
       await this.store.save(item, { sync: false });
       this.store.putBlob(id, file).catch(() => {});
+      if (folder && !parent) this.keepOffline(item, { manual: false }).catch(() => {});
       this.progress.set(id, { sent: 0, total: file.size, state: 'up' });
       this.queue.push({ id, have: [] });
       created.push(item);
@@ -255,8 +526,10 @@ export class Files extends EventTarget {
     this.urls.delete(id);
     this.mem.delete(id);
     this.progress.delete(id);
+    this.offlineQueued.delete(id);
+    this.offlineFailed.delete(id);
     if ('caches' in window) for (const n of ['sp-files', 'sp-offline']) caches.open(n).then((c) => c.delete(this.cacheKey(id))).catch(() => {});
-    if (this.isOffline(id)) this.removeOffline(id);
+    if (this.isOffline(id) || this.isManualOffline(id)) this.removeOffline(id);
   }
 
   /* ───── getting files out ───── */

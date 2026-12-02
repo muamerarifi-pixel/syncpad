@@ -607,9 +607,11 @@ a { color: var(--link); }
 .ri-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; cursor: text; }
 .ri-meta { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .ri-meta .sep::before { content: "·"; }
-.ri-meta .pin-flag { color: var(--accent-text); display: inline-flex; }
-.ri-meta .pin-flag.off { color: var(--ok); }
-.ri-meta .pin-flag .ic { width: 13px; height: 13px; }
+.ri-meta .pin-flag, .tile-meta .pin-flag { color: var(--accent-text); display: inline-flex; vertical-align: -2px; }
+.ri-meta .pin-flag.off, .tile-meta .pin-flag.off { color: var(--ok); }
+.ri-meta .pin-flag.off-sync, .tile-meta .pin-flag.off-sync { color: var(--muted); animation: spOfflinePulse 1.3s ease-in-out infinite; }
+.ri-meta .pin-flag .ic, .tile-meta .pin-flag .ic { width: 13px; height: 13px; }
+@keyframes spOfflinePulse { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
 .fchip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-3); border-radius: 6px; padding: 0 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .fchip .ic { width: 12px; height: 12px; }
 .ri-actions { display: flex; align-items: center; gap: 2px; flex: none; }
