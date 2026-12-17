@@ -184,6 +184,7 @@ a { color: var(--link); }
 .tab {
   position: relative; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px;
   border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; font-size: 14px;
+  touch-action: manipulation;
 }
 .tab .ic { width: 18px; height: 18px; }
 .tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
@@ -1052,6 +1053,7 @@ kbd { font: 600 12px var(--font); padding: 1px 6px; border-radius: 6px; border: 
   .tabbar-btn {
     flex: 1; border: 0; background: transparent; color: var(--faint); display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 2px; font-size: 11.5px; font-weight: 600; position: relative;
+    touch-action: manipulation;
   }
   .tabbar-btn .ic { width: 23px; height: 23px; }
   .tabbar-btn[aria-selected="true"] { color: var(--accent-text); }

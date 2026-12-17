@@ -23,7 +23,7 @@ import { touchReorder, slot, between } from './reorder.js';
 import { BIG, splitHtml, textOf, partId } from './bignote.js';
 import { createKeyboard } from './keyboard.js';
 
-const VERSION = '3.3.0';
+const VERSION = '3.3.1';
 const KEY_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const store = new Store();
 let sync;
@@ -226,8 +226,27 @@ function wire() {
   files.addEventListener('error', (e) => toast(e.detail.message, { duration: 6000 }));
   files.addEventListener('full', () => toast('Cloud storage is full. Delete some old drops in Settings → storage.', { action: 'Settings', onAction: openSettings, duration: 8000 }));
 
-  // tabs
-  for (const b of $$('[data-tab]')) if (b.tagName === 'BUTTON') b.addEventListener('click', () => { if (ui.tab !== b.dataset.tab) haptic('tick'); setTab(b.dataset.tab); });
+  // tabs (double-tapping Drops returns to Drops Home from any folder)
+  let lastDropsTap = 0;
+  for (const b of $$('[data-tab]')) if (b.tagName === 'BUTTON') b.addEventListener('click', () => {
+    const tab = b.dataset.tab;
+    const now = Date.now();
+    if (tab === 'drops') {
+      const isDouble = now - lastDropsTap < 400;
+      lastDropsTap = isDouble ? 0 : now;
+      if (ui.tab !== 'drops') {
+        haptic('tick');
+        setTab('drops');
+      } else {
+        clearUnseen();
+      }
+      if (isDouble) goDropsHome();
+      return;
+    }
+    lastDropsTap = 0;
+    if (ui.tab !== tab) haptic('tick');
+    setTab(tab);
+  });
 
   // search
   el.search.addEventListener('input', () => { ui.query = el.search.value.trim(); ui.notesListScroll = 0; renderLists(); });
@@ -1395,6 +1414,28 @@ function setDropView(loc) {
   if (changed) {
     triggerAnim(el.feedInner, 'view-swap', ['view-swap'], 160);
     triggerAnim(el.dhTitle, 'is-swapping', ['is-swapping'], 150);
+  }
+}
+function goDropsHome() {
+  const hadQuery = !!ui.query;
+  const hadFilter = ui.dtype !== 'all';
+  const wasFolder = ui.dloc !== 'home';
+  if (hadQuery) {
+    ui.query = '';
+    el.search.value = '';
+    el.app.classList.remove('searching');
+  }
+  if (hadFilter) {
+    ui.dtype = 'all';
+    try { localStorage.setItem('sp-dtype', 'all'); } catch {}
+  }
+  if (wasFolder || hadQuery || hadFilter) {
+    haptic('tick');
+    setDropView('home');
+    if (el.dropChips) el.dropChips.scrollLeft = 0;
+  } else if (el.feed.scrollTop > 0) {
+    haptic('tick');
+    el.feed.scrollTo({ top: 0, behavior: 'smooth' });
   }
 }
 function setDropType(type) {
